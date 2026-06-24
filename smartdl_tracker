@@ -1,0 +1,179 @@
+import tkinter as tk
+from tkinter import messagebox
+import sqlite3
+from datetime import datetime
+
+# ---------------- DATABASE ----------------
+conn = sqlite3.connect("tasks.db")
+cursor = conn.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT,
+    subject TEXT,
+    deadline TEXT,
+    reminder TEXT,
+    status TEXT
+)
+""")
+conn.commit()
+
+# ---------------- FUNCTIONS ----------------
+
+def add_task():
+    title = entry_title.get()
+    subject = entry_subject.get()
+    deadline = entry_deadline.get()
+    reminder = reminder_var.get()
+
+    if title == "" or subject == "" or deadline == "":
+        messagebox.showwarning("Warning", "Please fill all fields")
+        return
+
+    try:
+        datetime.strptime(deadline, "%Y-%m-%d")
+    except:
+        messagebox.showerror("Error", "Use YYYY-MM-DD format")
+        return
+
+    cursor.execute("INSERT INTO tasks (title, subject, deadline, reminder, status) VALUES (?, ?, ?, ?, ?)",
+                   (title, subject, deadline, reminder, "Pending"))
+    conn.commit()
+
+    messagebox.showinfo("Success", "Task added!")
+    clear_fields()
+    view_tasks()
+
+def view_tasks():
+    listbox.delete(0, tk.END)
+
+    cursor.execute("SELECT * FROM tasks")
+    rows = cursor.fetchall()
+
+    today = datetime.today().date()
+
+    for row in rows:
+        deadline = datetime.strptime(row[3], "%Y-%m-%d").date()
+        days_left = (deadline - today).days
+
+        # COLOR CODING
+        if days_left <= 0:
+            color = "red"
+        elif days_left <= 3:
+            color = "orange"
+        else:
+            color = "green"
+
+        text = f"{row[0]} | {row[1]} ({row[2]}) - Due: {row[3]} [{row[5]}]"
+        listbox.insert(tk.END, text)
+        listbox.itemconfig(tk.END, {'fg': color})
+
+def delete_task():
+    try:
+        selected = listbox.get(listbox.curselection())
+        task_id = selected.split("|")[0].strip()
+
+        cursor.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+        conn.commit()
+
+        messagebox.showinfo("Deleted", "Task removed")
+        view_tasks()
+    except:
+        messagebox.showwarning("Warning", "Select a task first")
+
+def clear_fields():
+    entry_title.delete(0, tk.END)
+    entry_subject.delete(0, tk.END)
+    entry_deadline.delete(0, tk.END)
+
+# ---------------- REMINDER SYSTEM ----------------
+
+def check_reminders():
+    cursor.execute("SELECT * FROM tasks WHERE status='Pending'")
+    tasks = cursor.fetchall()
+
+    today = datetime.today().date()
+
+    for task in tasks:
+        deadline = datetime.strptime(task[3], "%Y-%m-%d").date()
+        reminder_type = task[4]
+
+        days_left = (deadline - today).days
+
+        if reminder_type == "1 Day Before" and days_left == 1:
+            messagebox.showinfo("Reminder", f"{task[1]} is due tomorrow!")
+
+        elif reminder_type == "1 Week Before" and days_left == 7:
+            messagebox.showinfo("Reminder", f"{task[1]} is due in 1 week!")
+
+        elif reminder_type == "Daily Before the deadline" and 0 <= days_left <= 7:
+            messagebox.showinfo("Reminder", f"{task[1]} is due in {days_left} day(s)!")
+
+    root.after(60000, check_reminders)
+
+# ---------------- UI ----------------
+
+root = tk.Tk()
+root.title("Smart Assignment Tracker")
+root.geometry("700x600")
+root.config(bg="#f5f7fa")
+
+# TITLE
+tk.Label(root, text="Smart Assignment Tracker",
+         font=("Arial", 18, "bold"),
+         bg="#f5f7fa").pack(pady=10)
+
+# -------- INPUT FRAME --------
+input_frame = tk.Frame(root, bg="#ffffff", bd=2, relief="groove")
+input_frame.pack(pady=10, padx=20, fill="x")
+
+tk.Label(input_frame, text="Title", bg="#ffffff").grid(row=0, column=0, padx=10, pady=5)
+entry_title = tk.Entry(input_frame, width=25)
+entry_title.grid(row=0, column=1, pady=5)
+
+tk.Label(input_frame, text="Subject", bg="#ffffff").grid(row=1, column=0, padx=10, pady=5)
+entry_subject = tk.Entry(input_frame, width=25)
+entry_subject.grid(row=1, column=1, pady=5)
+
+tk.Label(input_frame, text="Deadline (YYYY-MM-DD)", bg="#ffffff").grid(row=2, column=0, padx=10, pady=5)
+entry_deadline = tk.Entry(input_frame, width=25)
+entry_deadline.grid(row=2, column=1, pady=5)
+
+tk.Label(input_frame, text="Reminder", bg="#ffffff").grid(row=3, column=0, padx=10, pady=5)
+reminder_var = tk.StringVar()
+reminder_var.set("1 Day Before")
+
+tk.OptionMenu(input_frame, reminder_var,
+              "1 Day Before", "1 Week Before", "Daily Before").grid(row=3, column=1, pady=5)
+
+# BUTTON FRAME
+btn_frame = tk.Frame(root, bg="#f5f7fa")
+btn_frame.pack(pady=10)
+
+tk.Button(btn_frame, text="Add Task", width=15, bg="#4CAF50", fg="white", command=add_task).grid(row=0, column=0, padx=5)
+tk.Button(btn_frame, text="Delete Task", width=15, bg="#f44336", fg="white", command=delete_task).grid(row=0, column=1, padx=5)
+tk.Button(btn_frame, text="View Tasks", width=15, bg="#2196F3", fg="white", command=view_tasks).grid(row=0, column=2, padx=5)
+
+# -------- LIST FRAME --------
+list_frame = tk.Frame(root)
+list_frame.pack(pady=10)
+
+listbox = tk.Listbox(list_frame, width=90, height=12, font=("Arial", 10))
+listbox.pack()
+
+# -------- COLOR LEGEND --------
+legend_frame = tk.Frame(root, bg="#ffffff", bd=2, relief="groove")
+legend_frame.pack(pady=10, padx=20, fill="x")
+
+tk.Label(legend_frame, text="Color Legend:", font=("Arial", 12, "bold"), bg="#ffffff").pack(anchor="w", padx=10)
+
+tk.Label(legend_frame, text="● Red - Due today or overdue", fg="red", bg="#ffffff").pack(anchor="w", padx=20)
+tk.Label(legend_frame, text="● Orange - Due within 3 days", fg="orange", bg="#ffffff").pack(anchor="w", padx=20)
+tk.Label(legend_frame, text="● Green - Deadline is still far", fg="green", bg="#ffffff").pack(anchor="w", padx=20)
+
+# START
+view_tasks()
+check_reminders()
+
+root.mainloop()
